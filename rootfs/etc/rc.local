@@ -1,0 +1,48 @@
+#!/bin/sh
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
+# 0. One-shot offline package install on first boot (native ARM64, no QEMU)
+if [ -d /opt/amaori/debs ] && ls /opt/amaori/debs/*.deb >/dev/null 2>&1; then
+    printf '\033c=== Amaori OS ===\nInstalando pacotes do sistema (primeira vez)...\n' > /dev/tty1 2>/dev/null || true
+    DEBIAN_FRONTEND=noninteractive dpkg -i /opt/amaori/debs/*.deb >/run/amaori-dpkg.log 2>&1 || \
+        DEBIAN_FRONTEND=noninteractive dpkg --configure -a >>/run/amaori-dpkg.log 2>&1 || true
+    ldconfig >/dev/null 2>&1 || true
+    rm -rf /opt/amaori/debs
+    sync
+fi
+
+# 1. ZRAM 512 MiB swap (kernel 4.4 supports lzo/deflate)
+if [ -b /dev/zram0 ] && ! grep -q /dev/zram0 /proc/swaps 2>/dev/null; then
+    echo lzo > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+    echo 536870912 > /sys/block/zram0/disksize 2>/dev/null && \
+        mkswap /dev/zram0 >/dev/null 2>&1 && \
+        swapon -p 100 /dev/zram0 >/dev/null 2>&1 || true
+fi
+
+# 1b. Auto-recover /data (exFAT) if dirty bit prevented mount, then ensure standard dirs
+if ! mountpoint -q /data 2>/dev/null && [ -b /dev/disk/by-label/AMAORI ]; then
+    fsck.exfat -a /dev/disk/by-label/AMAORI >/run/amaori-fsck.log 2>&1 || true
+    mount /data >/dev/null 2>&1 || true
+fi
+[ -d /data ] && mkdir -p /data/novels /data/games /data/apps /data/bios /data/music /data/docs /data/wallpapers 2>/dev/null || true
+
+# 2. CPU governor (ondemand), microSD I/O tuning, and disable USB OTG autosuspend
+for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    [ -w "$g" ] && echo ondemand > "$g" 2>/dev/null || true
+done
+[ -w /sys/block/mmcblk0/queue/scheduler ] && echo noop > /sys/block/mmcblk0/queue/scheduler 2>/dev/null || true
+[ -w /sys/block/mmcblk0/queue/read_ahead_kb ] && echo 512 > /sys/block/mmcblk0/queue/read_ahead_kb 2>/dev/null || true
+[ -w /sys/devices/platform/ff300000.usb/power/control ] && echo on > /sys/devices/platform/ff300000.usb/power/control 2>/dev/null || true
+
+# 3. Hardware buttons daemon (Volume, Brightness, Headphone Jack, Power, Low-Battery)
+if [ -x /opt/amaori/amaori-hw ] && ! pgrep -x amaori-hw >/dev/null 2>&1; then
+    /opt/amaori/amaori-hw >/dev/null 2>&1 &
+fi
+
+# 4. USB Composite (MTP + RNDIS + SSH) when booted in Peripheral DTB mode
+if [ -x /opt/amaori/usb-composite.sh ]; then
+    /opt/amaori/usb-composite.sh start >/run/amaori-usb.log 2>&1 &
+fi
+
+exit 0

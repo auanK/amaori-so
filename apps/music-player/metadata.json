@@ -1,0 +1,8 @@
+{
+    "title": "Music Player",
+    "developer": "Amaori",
+    "year": 2026,
+    "genre": "Audio",
+    "edition": "Native SDL2",
+    "description": "Lightweight local audio player supporting MP3, OGG, FLAC, and WAV tracks stored in /data/music. Tap Power to turn off the screen while listening."
+}

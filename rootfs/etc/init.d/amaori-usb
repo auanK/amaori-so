@@ -1,0 +1,16 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          amaori-usb
+# Required-Start:
+# Required-Stop:
+# Default-Start:
+# Default-Stop:      0 6
+# Short-Description: Stop Amaori USB composite gadget cleanly on shutdown
+### END INIT INFO
+
+case "$1" in
+    stop)
+        [ -x /opt/amaori/usb-composite.sh ] && /opt/amaori/usb-composite.sh stop >/dev/null 2>&1 || true
+        ;;
+esac
+exit 0
