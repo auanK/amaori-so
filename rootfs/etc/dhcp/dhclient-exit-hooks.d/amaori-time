@@ -1,0 +1,7 @@
+case "$reason" in
+    BOUND|RENEW|REBIND|REBOOT)
+        if [ -x /opt/amaori/sync-time.sh ]; then
+            (/opt/amaori/sync-time.sh >/dev/null 2>&1 &)
+        fi
+        ;;
+esac
