@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -465,18 +466,22 @@ int main(int argc, char** argv) {
                         continue; // Ignore pocket presses while screen is off
                     Uint8 btn = ev.cbutton.button;
                     if (flip) {
-                        switch (btn) {
-                            case SDL_CONTROLLER_BUTTON_DPAD_UP:       btn = SDL_CONTROLLER_BUTTON_DPAD_DOWN; break;
-                            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     btn = SDL_CONTROLLER_BUTTON_DPAD_UP; break;
-                            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     btn = SDL_CONTROLLER_BUTTON_DPAD_RIGHT; break;
-                            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    btn = SDL_CONTROLLER_BUTTON_DPAD_LEFT; break;
-                            case SDL_CONTROLLER_BUTTON_A:             btn = SDL_CONTROLLER_BUTTON_X; break;
-                            case SDL_CONTROLLER_BUTTON_X:             btn = SDL_CONTROLLER_BUTTON_A; break;
-                            case SDL_CONTROLLER_BUTTON_B:             btn = SDL_CONTROLLER_BUTTON_Y; break;
-                            case SDL_CONTROLLER_BUTTON_Y:             btn = SDL_CONTROLLER_BUTTON_B; break;
-                            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  btn = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER; break;
-                            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: btn = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; break;
-                            default: break;
+                        SDL_GameController* src = SDL_GameControllerFromInstanceID(ev.cbutton.which);
+                        const char* name = src ? SDL_GameControllerName(src) : nullptr;
+                        if (name && std::strstr(name, "GO-Super") != nullptr) {
+                            switch (btn) {
+                                case SDL_CONTROLLER_BUTTON_DPAD_UP:       btn = SDL_CONTROLLER_BUTTON_A; break;
+                                case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     btn = SDL_CONTROLLER_BUTTON_X; break;
+                                case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     btn = SDL_CONTROLLER_BUTTON_B; break;
+                                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    btn = SDL_CONTROLLER_BUTTON_Y; break;
+                                case SDL_CONTROLLER_BUTTON_A:             btn = SDL_CONTROLLER_BUTTON_DPAD_UP; break;
+                                case SDL_CONTROLLER_BUTTON_X:             btn = SDL_CONTROLLER_BUTTON_DPAD_DOWN; break;
+                                case SDL_CONTROLLER_BUTTON_B:             btn = SDL_CONTROLLER_BUTTON_DPAD_LEFT; break;
+                                case SDL_CONTROLLER_BUTTON_Y:             btn = SDL_CONTROLLER_BUTTON_DPAD_RIGHT; break;
+                                case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  btn = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER; break;
+                                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: btn = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; break;
+                                default: break;
+                            }
                         }
                     }
                     switch (btn) {
