@@ -51,7 +51,7 @@ while true; do
         else
             case "$dir" in
                 /data/games/*)
-                    grep -qE 'pcsx_rearmed|ppsspp|flycast|mupen64' "$target" 2>/dev/null && set_perf 1
+                    grep -qE 'pcsx_rearmed|ppsspp|flycast|mupen64|ua_host64' "$target" 2>/dev/null && set_perf 1
                     ;;
             esac
             (cd "$dir" && /bin/sh "$target") > /run/amaori-game.log 2>&1
