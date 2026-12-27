@@ -234,6 +234,13 @@ int main(int argc, char** argv) {
     int playing = -1;
     bool paused = false;
     bool repeat_one = false;
+    bool flip = (std::getenv("AMAORI_FLIP") && std::string(std::getenv("AMAORI_FLIP")) == "1");
+    SDL_Texture* flip_tex = nullptr;
+    if (flip) {
+        flip_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, W, H);
+        if (flip_tex)
+            SDL_SetTextureBlendMode(flip_tex, SDL_BLENDMODE_NONE);
+    }
     double elapsed_base = 0.0;
     Uint64 started_ms = 0, paused_ms = 0;
     Mix_Music* mus = nullptr;
@@ -351,6 +358,8 @@ int main(int argc, char** argv) {
         }
 
         if (!screen_off && dirty > 0) {
+            if (flip && flip_tex)
+                SDL_SetRenderTarget(ren, flip_tex);
             draw_box(ren, 0, 0, W, H, bg);
             draw_box(ren, 0, 0, W, 44, card);
             draw_icon(ren, icons["music"], 18, 13, 18, accent);
@@ -416,6 +425,10 @@ int main(int argc, char** argv) {
             draw_text(ren, f_small,
                       "B Open/Play  ·  ←/→ Seek  ·  L1/R1 Track  ·  X Repeat  ·  Y Stop  ·  A Back",
                       tx, 446, W - tx - 16, muted);
+            if (flip && flip_tex) {
+                SDL_SetRenderTarget(ren, nullptr);
+                SDL_RenderCopyEx(ren, flip_tex, nullptr, nullptr, 180.0, nullptr, SDL_FLIP_NONE);
+            }
             SDL_RenderPresent(ren);
             --dirty;
         }
@@ -450,7 +463,23 @@ int main(int argc, char** argv) {
                     }
                     if (screen_off)
                         continue; // Ignore pocket presses while screen is off
-                    switch (ev.cbutton.button) {
+                    Uint8 btn = ev.cbutton.button;
+                    if (flip) {
+                        switch (btn) {
+                            case SDL_CONTROLLER_BUTTON_DPAD_UP:       btn = SDL_CONTROLLER_BUTTON_DPAD_DOWN; break;
+                            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     btn = SDL_CONTROLLER_BUTTON_DPAD_UP; break;
+                            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     btn = SDL_CONTROLLER_BUTTON_DPAD_RIGHT; break;
+                            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    btn = SDL_CONTROLLER_BUTTON_DPAD_LEFT; break;
+                            case SDL_CONTROLLER_BUTTON_A:             btn = SDL_CONTROLLER_BUTTON_X; break;
+                            case SDL_CONTROLLER_BUTTON_X:             btn = SDL_CONTROLLER_BUTTON_A; break;
+                            case SDL_CONTROLLER_BUTTON_B:             btn = SDL_CONTROLLER_BUTTON_Y; break;
+                            case SDL_CONTROLLER_BUTTON_Y:             btn = SDL_CONTROLLER_BUTTON_B; break;
+                            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  btn = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER; break;
+                            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: btn = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; break;
+                            default: break;
+                        }
+                    }
+                    switch (btn) {
                         case SDL_CONTROLLER_BUTTON_DPAD_UP: move(-1); break;
                         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: move(1); break;
                         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
@@ -458,7 +487,7 @@ int main(int argc, char** argv) {
                             if (playing >= 0) {
                                 Uint64 t = paused ? paused_ms : SDL_GetTicks64();
                                 double pos = elapsed_base + double(t - started_ms) / 1000.0;
-                                pos = std::max(0.0, pos + (ev.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? 10.0 : -10.0));
+                                pos = std::max(0.0, pos + (btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? 10.0 : -10.0));
                                 if (Mix_SetMusicPosition(pos) == 0) {
                                     elapsed_base = pos;
                                     started_ms = t;
@@ -536,6 +565,7 @@ int main(int argc, char** argv) {
     Mix_HaltMusic();
     if (mus) Mix_FreeMusic(mus);
     if (cover_tex) SDL_DestroyTexture(cover_tex);
+    if (flip_tex) SDL_DestroyTexture(flip_tex);
     if (ic_disc) SDL_DestroyTexture(ic_disc);
     for (auto& [k, t] : icons) if (t) SDL_DestroyTexture(t);
     if (pad) SDL_GameControllerClose(pad);

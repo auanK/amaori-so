@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -87,8 +88,10 @@ SDL_AudioDeviceID g_audio_dev = 0;
 SDL_AudioStream* g_audio_stream = nullptr;
 std::vector<int16_t> g_audio_buf;
 
-std::vector<SDL_GameController*> g_pads;
+std::array<SDL_GameController*, 4> g_pads{};
 bool g_keys[16]{};
+bool g_flip = false;
+SDL_Texture* g_flip_tex = nullptr;
 std::string g_save_dir;
 std::string g_system_dir;
 bool g_show_fps = false;
@@ -185,6 +188,16 @@ void video_cb(const void* data, unsigned w, unsigned h, size_t pitch) {
         g_tex_h = h;
     }
     SDL_UpdateTexture(g_texture, nullptr, data, int(pitch));
+    if (g_flip && !g_flip_tex) {
+        g_flip_tex = SDL_CreateTexture(
+            g_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 640, 480);
+        if (g_flip_tex)
+            SDL_SetTextureBlendMode(g_flip_tex, SDL_BLENDMODE_NONE);
+    }
+    const bool use_flip = g_flip && g_flip_tex;
+    if (use_flip)
+        SDL_SetRenderTarget(g_renderer, g_flip_tex);
+
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_renderer);
     if (g_scale_mode == 0) {
@@ -205,6 +218,10 @@ void video_cb(const void* data, unsigned w, unsigned h, size_t pitch) {
         SDL_RenderCopy(g_renderer, g_texture, nullptr, &dst);
     }
     draw_fps_overlay();
+    if (use_flip) {
+        SDL_SetRenderTarget(g_renderer, nullptr);
+        SDL_RenderCopyEx(g_renderer, g_flip_tex, nullptr, nullptr, 180.0, nullptr, SDL_FLIP_NONE);
+    }
     SDL_RenderPresent(g_renderer);
 }
 
@@ -232,63 +249,72 @@ void audio_sample_cb(int16_t left, int16_t right) {
 
 void input_poll_cb() {}
 
-int16_t max_axis(SDL_GameControllerAxis axis) {
-    int16_t best = 0;
-    for (SDL_GameController* pad : g_pads) {
-        int16_t v = SDL_GameControllerGetAxis(pad, axis);
-        if (std::abs(int(v)) > std::abs(int(best)))
-            best = v;
-    }
-    return best;
-}
-
-bool any_btn(SDL_GameControllerButton b) {
-    for (SDL_GameController* pad : g_pads)
-        if (SDL_GameControllerGetButton(pad, b) != 0)
-            return true;
-    return false;
-}
-
 int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
-    if (port != 0)
+    if (port >= g_pads.size())
         return 0;
+    SDL_GameController* pad = g_pads[port];
     if (device == RETRO_DEVICE_ANALOG) {
-        if (g_pads.empty())
+        if (!pad)
             return 0;
+        int16_t v = 0;
         if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) {
-            if (id == RETRO_DEVICE_ID_ANALOG_X) return max_axis(SDL_CONTROLLER_AXIS_LEFTX);
-            if (id == RETRO_DEVICE_ID_ANALOG_Y) return max_axis(SDL_CONTROLLER_AXIS_LEFTY);
+            if (id == RETRO_DEVICE_ID_ANALOG_X) v = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+            else if (id == RETRO_DEVICE_ID_ANALOG_Y) v = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
         } else if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT) {
-            if (id == RETRO_DEVICE_ID_ANALOG_X) return max_axis(SDL_CONTROLLER_AXIS_RIGHTX);
-            if (id == RETRO_DEVICE_ID_ANALOG_Y) return max_axis(SDL_CONTROLLER_AXIS_RIGHTY);
+            if (id == RETRO_DEVICE_ID_ANALOG_X) v = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
+            else if (id == RETRO_DEVICE_ID_ANALOG_Y) v = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
         }
-        return 0;
+        if (g_flip)
+            return v == -32768 ? int16_t(32767) : int16_t(-v);
+        return v;
     }
     if (device != RETRO_DEVICE_JOYPAD || index != 0 || id >= 16)
         return 0;
-    if (g_keys[id])
+    if (port == 0 && g_keys[id])
         return 1;
-    if (g_pads.empty())
+    if (!pad)
         return 0;
-    const int ax = max_axis(SDL_CONTROLLER_AXIS_LEFTX);
-    const int ay = max_axis(SDL_CONTROLLER_AXIS_LEFTY);
+    if (g_flip) {
+        switch (id) {
+            case RETRO_ID_UP:    id = RETRO_ID_DOWN; break;
+            case RETRO_ID_DOWN:  id = RETRO_ID_UP; break;
+            case RETRO_ID_LEFT:  id = RETRO_ID_RIGHT; break;
+            case RETRO_ID_RIGHT: id = RETRO_ID_LEFT; break;
+            case RETRO_ID_B:     id = RETRO_ID_X; break;
+            case RETRO_ID_X:     id = RETRO_ID_B; break;
+            case RETRO_ID_A:     id = RETRO_ID_Y; break;
+            case RETRO_ID_Y:     id = RETRO_ID_A; break;
+            case RETRO_ID_L:     id = RETRO_ID_R; break;
+            case RETRO_ID_R:     id = RETRO_ID_L; break;
+            case RETRO_ID_L2:    id = RETRO_ID_R2; break;
+            case RETRO_ID_R2:    id = RETRO_ID_L2; break;
+            case RETRO_ID_L3:    id = RETRO_ID_R3; break;
+            case RETRO_ID_R3:    id = RETRO_ID_L3; break;
+            default: break;
+        }
+    }
+    auto btn = [&](SDL_GameControllerButton b) {
+        return SDL_GameControllerGetButton(pad, b) != 0;
+    };
+    const int ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+    const int ay = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
     switch (id) {
-        case RETRO_ID_B:      return any_btn(SDL_CONTROLLER_BUTTON_A);
-        case RETRO_ID_A:      return any_btn(SDL_CONTROLLER_BUTTON_B);
-        case RETRO_ID_X:      return any_btn(SDL_CONTROLLER_BUTTON_X);
-        case RETRO_ID_Y:      return any_btn(SDL_CONTROLLER_BUTTON_Y);
-        case RETRO_ID_L:      return any_btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-        case RETRO_ID_R:      return any_btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
-        case RETRO_ID_L2:     return max_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000;
-        case RETRO_ID_R2:     return max_axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000;
-        case RETRO_ID_L3:     return any_btn(SDL_CONTROLLER_BUTTON_LEFTSTICK);
-        case RETRO_ID_R3:     return any_btn(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
-        case RETRO_ID_SELECT: return any_btn(SDL_CONTROLLER_BUTTON_BACK);
-        case RETRO_ID_START:  return any_btn(SDL_CONTROLLER_BUTTON_START);
-        case RETRO_ID_UP:     return any_btn(SDL_CONTROLLER_BUTTON_DPAD_UP) || ay < -14000;
-        case RETRO_ID_DOWN:   return any_btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || ay > 14000;
-        case RETRO_ID_LEFT:   return any_btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || ax < -14000;
-        case RETRO_ID_RIGHT:  return any_btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || ax > 14000;
+        case RETRO_ID_B:      return btn(SDL_CONTROLLER_BUTTON_A);
+        case RETRO_ID_A:      return btn(SDL_CONTROLLER_BUTTON_B);
+        case RETRO_ID_X:      return btn(SDL_CONTROLLER_BUTTON_X);
+        case RETRO_ID_Y:      return btn(SDL_CONTROLLER_BUTTON_Y);
+        case RETRO_ID_L:      return btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+        case RETRO_ID_R:      return btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+        case RETRO_ID_L2:     return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000;
+        case RETRO_ID_R2:     return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000;
+        case RETRO_ID_L3:     return btn(SDL_CONTROLLER_BUTTON_LEFTSTICK);
+        case RETRO_ID_R3:     return btn(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+        case RETRO_ID_SELECT: return btn(SDL_CONTROLLER_BUTTON_BACK);
+        case RETRO_ID_START:  return btn(SDL_CONTROLLER_BUTTON_START);
+        case RETRO_ID_UP:     return btn(SDL_CONTROLLER_BUTTON_DPAD_UP) || ay < -14000;
+        case RETRO_ID_DOWN:   return btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || ay > 14000;
+        case RETRO_ID_LEFT:   return btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || ax < -14000;
+        case RETRO_ID_RIGHT:  return btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || ax > 14000;
         default:              return 0;
     }
 }
@@ -395,6 +421,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    g_flip = (std::getenv("AMAORI_FLIP") && std::strcmp(std::getenv("AMAORI_FLIP"), "1") == 0);
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
@@ -470,16 +497,20 @@ int main(int argc, char** argv) {
             if (ev.type == SDL_QUIT) {
                 running = false;
             } else if (ev.type == SDL_CONTROLLERDEVICEADDED) {
-                if (SDL_GameController* pad = SDL_GameControllerOpen(ev.cdevice.which))
-                    g_pads.push_back(pad);
-            } else if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
-                std::erase_if(g_pads, [&](SDL_GameController* pad) {
-                    if (SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == ev.cdevice.which) {
-                        SDL_GameControllerClose(pad);
-                        return true;
+                for (SDL_GameController*& slot : g_pads) {
+                    if (!slot) {
+                        slot = SDL_GameControllerOpen(ev.cdevice.which);
+                        break;
                     }
-                    return false;
-                });
+                }
+            } else if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
+                for (SDL_GameController*& slot : g_pads) {
+                    if (slot && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(slot)) == ev.cdevice.which) {
+                        SDL_GameControllerClose(slot);
+                        slot = nullptr;
+                        break;
+                    }
+                }
             } else if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) {
                 bool down = (ev.type == SDL_KEYDOWN);
                 switch (ev.key.keysym.sym) {
@@ -503,7 +534,7 @@ int main(int argc, char** argv) {
 
         SDL_GameController* hk_pad = nullptr;
         for (SDL_GameController* pad : g_pads) {
-            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) {
+            if (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) {
                 hk_pad = pad;
                 break;
             }
@@ -595,9 +626,11 @@ int main(int argc, char** argv) {
     retro_deinit();
     if (g_audio_stream) SDL_FreeAudioStream(g_audio_stream);
     if (g_audio_dev) SDL_CloseAudioDevice(g_audio_dev);
-    for (SDL_GameController* pad : g_pads)
-        SDL_GameControllerClose(pad);
-    g_pads.clear();
+    for (SDL_GameController*& pad : g_pads) {
+        if (pad) SDL_GameControllerClose(pad);
+        pad = nullptr;
+    }
+    if (g_flip_tex) SDL_DestroyTexture(g_flip_tex);
     if (g_texture) SDL_DestroyTexture(g_texture);
     if (g_renderer) SDL_DestroyRenderer(g_renderer);
     if (win) SDL_DestroyWindow(win);

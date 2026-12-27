@@ -41,6 +41,11 @@ while true; do
         dir="$(dirname "$target")"
         t0="$(date +%s)"
         printf '\033c' > /dev/tty1 2>/dev/null || true
+        if grep -q '"flip_screen"[[:space:]]*:[[:space:]]*true' /data/settings.json 2>/dev/null; then
+            export AMAORI_FLIP=1
+        else
+            unset AMAORI_FLIP
+        fi
         if [ -n "$arg" ]; then
             "$target" "$arg" > /run/amaori-game.log 2>&1
         else
