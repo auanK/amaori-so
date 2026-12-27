@@ -117,8 +117,12 @@ for mode, path in [('host', '$OUT_DIR/host.dtb'), ('peripheral', '$OUT_DIR/perip
         if n.name == '60Hz' and n.props.get('clock-frequency') == struct.pack('>I', 44500000): return True
         return any(has_445(c) for c in n.children)
     assert has_445(r)
+    cpu_names = {c.name for c in m.find_node(r, '/cpu0-opp-table').children}
+    gpu_names = {c.name for c in m.find_node(r, '/gpu-opp-table').children}
+    assert {'opp-408000000', 'opp-600000000', 'opp-816000000'}.issubset(cpu_names)
+    assert {'opp-200000000', 'opp-300000000'}.issubset(gpu_names)
 " 2>/dev/null; then
-            ok "patch-dtb.py: 60Hz (44.5MHz) + host/peripheral verified on real DTB"
+            ok "patch-dtb.py: 60Hz (44.5MHz), low-power OPP (408MHz/200MHz), host/peripheral verified"
         else
             fail "patch-dtb.py verification failed"
         fi

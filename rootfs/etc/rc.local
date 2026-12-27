@@ -33,6 +33,8 @@ for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
 done
 [ -w /sys/block/mmcblk0/queue/scheduler ] && echo noop > /sys/block/mmcblk0/queue/scheduler 2>/dev/null || true
 [ -w /sys/block/mmcblk0/queue/read_ahead_kb ] && echo 512 > /sys/block/mmcblk0/queue/read_ahead_kb 2>/dev/null || true
+[ -w /sys/block/mmcblk0/queue/rotational ] && echo 0 > /sys/block/mmcblk0/queue/rotational 2>/dev/null || true
+[ -w /sys/block/mmcblk0/queue/add_random ] && echo 0 > /sys/block/mmcblk0/queue/add_random 2>/dev/null || true
 [ -w /sys/devices/platform/ff300000.usb/power/control ] && echo on > /sys/devices/platform/ff300000.usb/power/control 2>/dev/null || true
 
 # 3. Hardware buttons daemon (Volume, Brightness, Headphone Jack, Power, Low-Battery)

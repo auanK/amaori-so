@@ -122,6 +122,56 @@ def patch_60hz(node):
     return any(patch_60hz(ch) for ch in node.children)
 
 
+def make_cpu_opp(hz, l0, l1, l2, l3, suspend=False):
+    node = FdtNode(f"opp-{hz}")
+    max_uv = 1350000
+    node.props["opp-hz"] = struct.pack(">Q", hz)
+    node.props["opp-microvolt"] = struct.pack(">III", l0, l0, max_uv)
+    node.props["opp-microvolt-L0"] = struct.pack(">III", l0, l0, max_uv)
+    node.props["opp-microvolt-L1"] = struct.pack(">III", l1, l1, max_uv)
+    node.props["opp-microvolt-L2"] = struct.pack(">III", l2, l2, max_uv)
+    node.props["opp-microvolt-L3"] = struct.pack(">III", l3, l3, max_uv)
+    node.props["clock-latency-ns"] = struct.pack(">I", 40000)
+    if suspend:
+        node.props["opp-suspend"] = b""
+    return node
+
+
+def make_gpu_opp(hz, l0, l1, l2, l3):
+    node = FdtNode(f"opp-{hz}")
+    node.props["opp-hz"] = struct.pack(">Q", hz)
+    node.props["opp-microvolt"] = struct.pack(">I", l0)
+    node.props["opp-microvolt-L0"] = struct.pack(">I", l0)
+    node.props["opp-microvolt-L1"] = struct.pack(">I", l1)
+    node.props["opp-microvolt-L2"] = struct.pack(">I", l2)
+    node.props["opp-microvolt-L3"] = struct.pack(">I", l3)
+    return node
+
+
+def patch_low_power_opps(root):
+    """Restore official Rockchip RK3326 low-power CPU/GPU OPP steps stripped from RG351MP DTB."""
+    cpu_tbl = find_node(root, "/cpu0-opp-table")
+    if cpu_tbl:
+        existing = {ch.name for ch in cpu_tbl.children}
+        extra = [
+            make_cpu_opp(408000000, 950000, 950000, 950000, 950000, suspend=True),
+            make_cpu_opp(600000000, 950000, 950000, 950000, 950000),
+            make_cpu_opp(816000000, 1050000, 1000000, 1000000, 950000),
+        ]
+        prepend = [n for n in extra if n.name not in existing]
+        cpu_tbl.children = prepend + cpu_tbl.children
+
+    gpu_tbl = find_node(root, "/gpu-opp-table")
+    if gpu_tbl:
+        existing = {ch.name for ch in gpu_tbl.children}
+        extra = [
+            make_gpu_opp(200000000, 950000, 950000, 950000, 950000),
+            make_gpu_opp(300000000, 975000, 950000, 950000, 950000),
+        ]
+        prepend = [n for n in extra if n.name not in existing]
+        gpu_tbl.children = prepend + gpu_tbl.children
+
+
 def main():
     if len(sys.argv) != 4:
         print(f"Usage: {sys.argv[0]} <src.dtb> <out.host.dtb> <out.peripheral.dtb>", file=sys.stderr)
@@ -131,6 +181,7 @@ def main():
     for mode, out_path in [("host", sys.argv[2]), ("peripheral", sys.argv[3])]:
         root, memrsv = parse_fdt(orig_data)
         patch_60hz(root)
+        patch_low_power_opps(root)
         usb_node = find_node(root, "/usb@ff300000")
         otg_port = find_node(root, "/syscon@ff2c0000/usb2-phy@100/otg-port")
         if usb_node:
