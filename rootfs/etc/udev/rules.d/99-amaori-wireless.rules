@@ -1,0 +1,4 @@
+# Keep cheap Wi-Fi (RTL8188FTV) and Bluetooth (CSR8510 A10) dongles awake
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="f179", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0a12", ATTR{idProduct}=="0001", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan*", RUN+="/opt/amaori/wifi-up.sh %k"
