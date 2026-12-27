@@ -301,6 +301,7 @@ int main() {
         }
         if (now - last_bat_check >= 30000) {
             last_bat_check = now;
+            int cap = read_int("/sys/class/power_supply/battery/capacity", 100);
             int uv = read_int("/sys/class/power_supply/battery/voltage_now", 4000000);
             bool charging = false;
             if (FILE* sf = std::fopen("/sys/class/power_supply/battery/status", "r")) {
@@ -309,7 +310,7 @@ int main() {
                     charging = true;
                 std::fclose(sf);
             }
-            if (!charging && uv >= 2500000 && uv < 3420000) {
+            if (!charging && ((cap >= 0 && cap <= 2) || (uv >= 2500000 && uv < 3300000))) {
                 if (++low_bat_strikes >= 3) {
                     sync();
                     const char* const off[] = {"/sbin/poweroff", nullptr};
