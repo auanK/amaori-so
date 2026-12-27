@@ -20,9 +20,11 @@ fi
 # Core binaries & scripts
 [ -f "$OUT_DIR/amaori" ] && install -m 755 "$OUT_DIR/amaori" "$ROOT/opt/amaori/amaori"
 install -m 755 "$OUT_DIR/amaori-hw"                     "$ROOT/opt/amaori/amaori-hw"
-install -m 755 "$ROOT_DIR/rootfs/opt/amaori/run.sh"           "$ROOT/opt/amaori/run.sh"
-install -m 755 "$ROOT_DIR/rootfs/opt/amaori/usb-composite.sh" "$ROOT/opt/amaori/usb-composite.sh"
-install -m 755 "$ROOT_DIR/rootfs/opt/amaori/usb-switch.sh"    "$ROOT/opt/amaori/usb-switch.sh"
+install -m 755 "$ROOT_DIR/rootfs/opt/amaori/run.sh"               "$ROOT/opt/amaori/run.sh"
+install -m 644 "$ROOT_DIR/rootfs/opt/amaori/gamecontrollerdb.txt" "$ROOT/opt/amaori/gamecontrollerdb.txt"
+install -m 755 "$ROOT_DIR/rootfs/opt/amaori/usb-composite.sh"     "$ROOT/opt/amaori/usb-composite.sh"
+install -m 755 "$ROOT_DIR/rootfs/opt/amaori/usb-switch.sh"        "$ROOT/opt/amaori/usb-switch.sh"
+install -m 755 "$ROOT_DIR/rootfs/opt/amaori/xpad-bind.sh"         "$ROOT/opt/amaori/xpad-bind.sh"
 
 # Frontend icons
 if [ -d "$AMAORI_DIR/assets/icons/lucide" ]; then
@@ -73,9 +75,10 @@ install -m 755 "$ROOT_DIR/rootfs/etc/rc.local"             "$ROOT/etc/rc.local"
 install -m 755 "$ROOT_DIR/rootfs/etc/init.d/amaori-usb"    "$ROOT/etc/init.d/amaori-usb"
 ln -snf ../init.d/amaori-usb "$ROOT/etc/rc0.d/K00amaori-usb"
 ln -snf ../init.d/amaori-usb "$ROOT/etc/rc6.d/K00amaori-usb"
-mkdir -p "$ROOT/etc/sysctl.d" "$ROOT/etc/default" "$ROOT/etc/profile.d"
-install -m 644 "$ROOT_DIR/rootfs/etc/sysctl.d/99-amaori.conf" "$ROOT/etc/sysctl.d/99-amaori.conf"
-install -m 644 "$ROOT_DIR/rootfs/etc/profile.d/utf8.sh"       "$ROOT/etc/profile.d/utf8.sh"
+mkdir -p "$ROOT/etc/sysctl.d" "$ROOT/etc/default" "$ROOT/etc/profile.d" "$ROOT/etc/udev/rules.d"
+install -m 644 "$ROOT_DIR/rootfs/etc/sysctl.d/99-amaori.conf"                  "$ROOT/etc/sysctl.d/99-amaori.conf"
+install -m 644 "$ROOT_DIR/rootfs/etc/udev/rules.d/99-xinput-gamepads.rules"    "$ROOT/etc/udev/rules.d/99-xinput-gamepads.rules"
+install -m 644 "$ROOT_DIR/rootfs/etc/profile.d/utf8.sh"                        "$ROOT/etc/profile.d/utf8.sh"
 printf 'LANG=C.UTF-8\nLC_ALL=C.UTF-8\n' > "$ROOT/etc/default/locale"
 echo "America/Sao_Paulo" > "$ROOT/etc/timezone"
 ln -snf /usr/share/zoneinfo/America/Sao_Paulo "$ROOT/etc/localtime"

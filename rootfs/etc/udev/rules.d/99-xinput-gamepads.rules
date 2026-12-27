@@ -1,0 +1,4 @@
+# Auto-bind modern X-Input (Xbox 360 / Xbox One) controllers not listed in kernel 4.4's xpad.ko
+# (e.g. 8BitDo Ultimate 2/2C, GameSir, Flydigi, Gulikit, EasySMX, PowerA, etc.).
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER!="?*", ATTR{bInterfaceClass}=="ff", ATTR{bInterfaceSubClass}=="5d", ATTR{bInterfaceProtocol}=="01|81", RUN+="/opt/amaori/xpad-bind.sh $devpath"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER!="?*", ATTR{bInterfaceClass}=="ff", ATTR{bInterfaceSubClass}=="47", ATTR{bInterfaceProtocol}=="d0", RUN+="/opt/amaori/xpad-bind.sh $devpath"

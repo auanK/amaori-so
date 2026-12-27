@@ -33,6 +33,16 @@ for pyf in "$ROOT_DIR"/scripts/*.py; do
     fi
 done
 
+if command -v udevadm >/dev/null 2>&1; then
+    for rf in "$ROOT_DIR"/rootfs/etc/udev/rules.d/*.rules; do
+        if udevadm verify "$rf" >/dev/null 2>&1; then
+            ok "udevadm verify $(basename "$rf")"
+        else
+            fail "udevadm verify $rf"
+        fi
+    done
+fi
+
 echo "=== 2. Clean cross-build from scratch ==="
 OUT_DIR="$ROOT_DIR/build/verify"
 rm -rf "$OUT_DIR"
@@ -77,10 +87,13 @@ if ssh -o BatchMode=yes -o ConnectTimeout=2 "$HOST" 'true' 2>/dev/null; then
         etc/profile.d/utf8.sh \
         etc/rc.local \
         etc/sysctl.d/99-amaori.conf \
+        etc/udev/rules.d/99-xinput-gamepads.rules \
         etc/umtprd/umtprd.conf \
+        opt/amaori/gamecontrollerdb.txt \
         opt/amaori/run.sh \
         opt/amaori/usb-composite.sh \
-        opt/amaori/usb-switch.sh
+        opt/amaori/usb-switch.sh \
+        opt/amaori/xpad-bind.sh
     do
         if ssh -o BatchMode=yes "$HOST" "cat /$rel" | cmp -s - "$ROOT_DIR/rootfs/$rel"; then
             ok "live parity: /$rel"
