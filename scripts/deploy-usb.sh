@@ -4,7 +4,7 @@ set -e
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${1:-root@10.42.0.2}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/build}"
-AMAORI_DIR="${AMAORI_DIR:-$HOME/amaori}"
+AMAORI_DIR="${AMAORI_DIR:-$(dirname "$ROOT_DIR")/amaori}"
 PORTS_DIR="${PORTS_DIR:-$HOME/ports}"
 
 [ -x "$OUT_DIR/amaori-hw" ] || "$ROOT_DIR/scripts/build.sh"

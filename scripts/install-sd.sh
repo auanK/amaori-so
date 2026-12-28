@@ -3,7 +3,7 @@ set -e
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/build}"
-AMAORI_DIR="${AMAORI_DIR:-$HOME/amaori}"
+AMAORI_DIR="${AMAORI_DIR:-$(dirname "$ROOT_DIR")/amaori}"
 PORTS_DIR="${PORTS_DIR:-$HOME/ports}"
 
 ROOT="${SD_ROOT:-/run/media/$USER/root}"

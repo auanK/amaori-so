@@ -4,7 +4,7 @@ set -e
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SYSROOT="${SYSROOT:-$HOME/r36h-sysroot}"
 EXTRA_SYSROOT="${EXTRA_SYSROOT:-$HOME/ports/sysroot-extra}"
-AMAORI_DIR="${AMAORI_DIR:-$HOME/amaori}"
+AMAORI_DIR="${AMAORI_DIR:-$(dirname "$ROOT_DIR")/amaori}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/build}"
 CXX="$ROOT_DIR/toolchain/zig-cxx.sh"
 STRIP="${STRIP:-llvm-strip}"

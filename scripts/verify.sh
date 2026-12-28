@@ -3,7 +3,7 @@ set -e
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${HOST:-root@10.42.0.2}"
-AMAORI_DIR="${AMAORI_DIR:-$HOME/amaori}"
+AMAORI_DIR="${AMAORI_DIR:-$(dirname "$ROOT_DIR")/amaori}"
 REQUIRE_LIVE=0
 [ "${1:-}" = "--live" ] && REQUIRE_LIVE=1
 
