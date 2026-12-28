@@ -158,9 +158,20 @@ start_composite() {
     echo "Amaori Composite MTP + RNDIS + SSH active!"
 }
 
+reset_dwc2() {
+    stop_composite
+    rmmod usb_f_fs usb_f_rndis u_ether libcomposite 2>/dev/null || true
+    rmmod dwc2 2>/dev/null || true
+    sleep 0.4
+    modprobe dwc2 2>/dev/null || true
+    sleep 0.5
+    start_composite
+}
+
 acquire_lock || exit 0
 case "${1:-start}" in
     start|restart) start_composite ;;
     stop) stop_composite ;;
+    reset-dwc2) reset_dwc2 ;;
     *) exit 1 ;;
 esac

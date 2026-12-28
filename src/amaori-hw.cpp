@@ -140,14 +140,40 @@ bool is_usb_peripheral_mode() {
     return false;
 }
 
-bool is_usb_configured() {
+static void read_usb_state(char* out, size_t n) {
+    if (n == 0)
+        return;
+    out[0] = '\0';
     if (FILE* f = std::fopen("/sys/class/udc/ff300000.usb/state", "r")) {
-        char st[32]{};
-        bool active = (std::fscanf(f, "%31s", st) == 1 && std::strcmp(st, "configured") == 0);
+        if (std::fgets(out, static_cast<int>(n), f)) {
+            size_t len = std::strlen(out);
+            while (len > 0 && (out[len - 1] == '\n' || out[len - 1] == '\r'))
+                out[--len] = '\0';
+        }
         std::fclose(f);
-        return active;
     }
-    return false;
+}
+
+static void log_usb_event(const char* tag, const char* state) {
+    constexpr const char* kUsbLog = "/var/lib/amaori-usb.log";
+    FILE* f = std::fopen(kUsbLog, "a");
+    if (!f)
+        return;
+    if (std::ftell(f) > 65536) {
+        std::fclose(f);
+        f = std::fopen(kUsbLog, "w");
+        if (!f)
+            return;
+    }
+    std::fprintf(f, "[%lld] %s state=%s\n", static_cast<long long>(now_ms()), tag, state ? state : "");
+    std::fflush(f);
+    std::fclose(f);
+}
+
+bool is_usb_configured() {
+    char st[32]{};
+    read_usb_state(st, sizeof(st));
+    return std::strcmp(st, "configured") == 0;
 }
 
 bool is_usb_gadget_healthy() {
@@ -180,6 +206,7 @@ bool keep_awake() {
 bool suspend_to_ram() {
     const bool usb_periph = is_usb_peripheral_mode();
     if (usb_periph) {
+        log_usb_event("suspend_enter", "");
         const char* const stop_usb[] = {"/opt/amaori/usb-composite.sh", "stop", nullptr};
         run_cmd(stop_usb);
     }
@@ -195,6 +222,7 @@ bool suspend_to_ram() {
     ssize_t n = write(fd, "mem\n", 4);
     close(fd);
     if (usb_periph) {
+        log_usb_event("suspend_exit", "");
         const char* const start_usb[] = {"/opt/amaori/usb-composite.sh", "start", nullptr};
         run_cmd_bg(start_usb);
     }
@@ -256,6 +284,11 @@ int main() {
     int64_t last_bat_check = now_ms();
     int low_bat_strikes = 0;
     const bool usb_periph = is_usb_peripheral_mode();
+    char last_usb_state[32]{};
+    if (usb_periph) {
+        read_usb_state(last_usb_state, sizeof(last_usb_state));
+        log_usb_event("boot", last_usb_state);
+    }
     int64_t last_usb_check = now_ms();
     int64_t last_usb_restart = now_ms();
 
@@ -268,9 +301,16 @@ int main() {
         // repeated configfs teardowns destabilize RK3326 4.4.189 dwc2 endpoints).
         if (usb_periph && now - last_usb_check >= 2000) {
             last_usb_check = now;
+            char cur_state[32]{};
+            read_usb_state(cur_state, sizeof(cur_state));
+            if (std::strcmp(cur_state, last_usb_state) != 0) {
+                std::strncpy(last_usb_state, cur_state, sizeof(last_usb_state) - 1);
+                log_usb_event("change", cur_state);
+            }
             const bool lock_busy = (access("/run/amaori-usb.lock", F_OK) == 0);
             if (!lock_busy && !is_usb_gadget_healthy() && now - last_usb_restart >= 6000) {
                 last_usb_restart = now;
+                log_usb_event("heal_restart", cur_state);
                 if (FILE* log = std::fopen("/run/amaori-hw.log", "a")) {
                     std::fprintf(log, "usb heal restart at %lld ms\n", static_cast<long long>(now));
                     std::fclose(log);
