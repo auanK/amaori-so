@@ -48,6 +48,15 @@ fi
     -o "$OUT_DIR/amaori-music"
 "$STRIP" --strip-all "$OUT_DIR/amaori-music"
 
+echo ">>> Building amaori-rlvm-pad..."
+"$CXX" -std=c++23 -O2 -Wall -Wextra -DSDL_MAIN_HANDLED \
+    -I"$SYSROOT/usr/include/SDL2" -I"$SYSROOT/usr/include" \
+    -c "$ROOT_DIR/src/amaori-rlvm-pad.cpp" -o "$OUT_DIR/amaori-rlvm-pad.o"
+"$CXX" "$OUT_DIR/amaori-rlvm-pad.o" -L"$SYSROOT/usr/lib/aarch64-linux-gnu" \
+    -Wl,--allow-shlib-undefined -lSDL2 \
+    -o "$OUT_DIR/amaori-rlvm-pad"
+"$STRIP" --strip-all "$OUT_DIR/amaori-rlvm-pad"
+
 rm -f "$OUT_DIR"/*.o
 
 echo ">>> Generating black boot logo..."
