@@ -57,6 +57,11 @@ echo ">>> Building amaori-rlvm-pad..."
     -o "$OUT_DIR/amaori-rlvm-pad"
 "$STRIP" --strip-all "$OUT_DIR/amaori-rlvm-pad"
 
+echo ">>> Building rlvm-fs.so..."
+"$CXX" -shared -fPIC -O2 -Wall -Wextra \
+    -o "$OUT_DIR/rlvm-fs.so" "$ROOT_DIR/src/rlvm-fs.cpp" -ldl
+"$STRIP" --strip-unneeded "$OUT_DIR/rlvm-fs.so"
+
 rm -f "$OUT_DIR"/*.o
 
 echo ">>> Generating black boot logo..."

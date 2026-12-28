@@ -256,8 +256,6 @@ int main() {
     int64_t last_bat_check = now_ms();
     int low_bat_strikes = 0;
     const bool usb_periph = is_usb_peripheral_mode();
-    bool usb_was_configured = usb_periph && is_usb_configured();
-    int64_t usb_unplugged_at = -1;
     int64_t last_usb_check = now_ms();
     int64_t last_usb_restart = now_ms();
 
@@ -265,32 +263,20 @@ int main() {
         int timeout = (power_down_at >= 0) ? 100 : (usb_periph ? 2000 : 30000);
         int ret = poll(fds, 4, timeout);
         const int64_t now = now_ms();
-        // Watchdog for USB composite gadget:
-        // 1) Self-heal if umtprd crashed or kernel unbound UDC.
-        // 2) Re-arm cleanly once if cable stays unplugged >= 4s (prevents dwc2 stuck state without racing fast replugs).
+        // Self-heal USB composite gadget only if umtprd crashed or UDC was unbound.
+        // Do NOT tear down dwc2/functionfs on normal cable unplugs (umtprd uses Loop on disconnect=1;
+        // repeated configfs teardowns destabilize RK3326 4.4.189 dwc2 endpoints).
         if (usb_periph && now - last_usb_check >= 2000) {
             last_usb_check = now;
-            const bool cfg = is_usb_configured();
             const bool lock_busy = (access("/run/amaori-usb.lock", F_OK) == 0);
             if (!lock_busy && !is_usb_gadget_healthy() && now - last_usb_restart >= 6000) {
                 last_usb_restart = now;
-                usb_was_configured = false;
-                usb_unplugged_at = -1;
+                if (FILE* log = std::fopen("/run/amaori-hw.log", "a")) {
+                    std::fprintf(log, "usb heal restart at %lld ms\n", static_cast<long long>(now));
+                    std::fclose(log);
+                }
                 const char* const restart_usb[] = {"/opt/amaori/usb-composite.sh", "restart", nullptr};
                 run_cmd_bg(restart_usb);
-            } else if (cfg) {
-                usb_was_configured = true;
-                usb_unplugged_at = -1;
-            } else if (usb_was_configured && !lock_busy) {
-                if (usb_unplugged_at < 0) {
-                    usb_unplugged_at = now;
-                } else if (now - usb_unplugged_at >= 4000 && now - last_usb_restart >= 6000) {
-                    usb_was_configured = false;
-                    usb_unplugged_at = -1;
-                    last_usb_restart = now;
-                    const char* const restart_usb[] = {"/opt/amaori/usb-composite.sh", "restart", nullptr};
-                    run_cmd_bg(restart_usb);
-                }
             }
         }
         if (power_down_at >= 0 && now - power_down_at >= 1500) {
