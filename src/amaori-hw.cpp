@@ -8,9 +8,12 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 constexpr const char* kPowerDev   = "/dev/input/by-path/platform-ff180000.i2c-event";
@@ -234,6 +237,209 @@ bool is_select_key(uint16_t code) {
            code == BTN_TRIGGER_HAPPY1 ||
            code == BTN_TRIGGER_HAPPY5 || code == BTN_TRIGGER_HAPPY6;
 }
+
+bool is_r3_key(uint16_t code) {
+    return code == BTN_TRIGGER_HAPPY4 || code == BTN_THUMBR;
+}
+
+// Minimal Linux DRM structs for zero-dep KMS/DRM live framebuffer capture.
+struct DrmCardRes {
+    uint64_t fb_id_ptr, crtc_id_ptr, connector_id_ptr, encoder_id_ptr;
+    uint32_t count_fbs, count_crtcs, count_connectors, count_encoders;
+    uint32_t min_width, max_width, min_height, max_height;
+};
+struct DrmModeInfo {
+    uint32_t clock;
+    uint16_t hdisplay, hsync_start, hsync_end, htotal, hskew;
+    uint16_t vdisplay, vsync_start, vsync_end, vtotal, vscan;
+    uint32_t vrefresh, flags, type;
+    char name[32];
+};
+struct DrmCrtc {
+    uint64_t set_connectors_ptr;
+    uint32_t count_connectors, crtc_id, fb_id, x, y, gamma_size, mode_valid;
+    DrmModeInfo mode;
+};
+struct DrmFbCmd {
+    uint32_t fb_id, width, height, pitch, bpp, depth, handle;
+};
+struct DrmPrimeHandle {
+    uint32_t handle, flags;
+    int32_t fd;
+};
+struct DrmGemClose {
+    uint32_t handle, pad;
+};
+
+constexpr unsigned long kDrmPrimeToFd = _IOWR('d', 0x2d, DrmPrimeHandle);
+constexpr unsigned long kDrmGetRes    = _IOWR('d', 0xA0, DrmCardRes);
+constexpr unsigned long kDrmGetCrtc   = _IOWR('d', 0xA1, DrmCrtc);
+constexpr unsigned long kDrmGetFb     = _IOWR('d', 0xAD, DrmFbCmd);
+constexpr unsigned long kDrmGemClose  = _IOW('d', 0x09, DrmGemClose);
+
+uint32_t png_crc32(const uint8_t* data, size_t len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; ++b)
+            crc = (crc & 1) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+void write_be32(FILE* f, uint32_t v) {
+    uint8_t b[4] = {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)};
+    std::fwrite(b, 1, 4, f);
+}
+
+void write_png_chunk(FILE* f, const char type[4], const uint8_t* data, uint32_t len) {
+    write_be32(f, len);
+    std::vector<uint8_t> buf(4 + len);
+    std::memcpy(buf.data(), type, 4);
+    if (len && data)
+        std::memcpy(buf.data() + 4, data, len);
+    std::fwrite(buf.data(), 1, buf.size(), f);
+    write_be32(f, png_crc32(buf.data(), buf.size()));
+}
+
+bool write_rgb_png(const char* path, const uint8_t* rgb, uint32_t w, uint32_t h) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f)
+        return false;
+    static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    std::fwrite(sig, 1, 8, f);
+
+    uint8_t ihdr[13] = {
+        uint8_t(w >> 24), uint8_t(w >> 16), uint8_t(w >> 8), uint8_t(w),
+        uint8_t(h >> 24), uint8_t(h >> 16), uint8_t(h >> 8), uint8_t(h),
+        8, 2, 0, 0, 0 // 8-bit RGB, no interlace
+    };
+    write_png_chunk(f, "IHDR", ihdr, sizeof(ihdr));
+
+    // Uncompressed zlib stream (stored deflate blocks): zero external deps, ~15 ms write.
+    const size_t row_bytes = 1 + size_t(w) * 3;
+    std::vector<uint8_t> raw(row_bytes * h);
+    uint32_t s1 = 1, s2 = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        uint8_t* dst = raw.data() + y * row_bytes;
+        dst[0] = 0; // filter: None
+        std::memcpy(dst + 1, rgb + size_t(y) * w * 3, size_t(w) * 3);
+        for (size_t i = 0; i < row_bytes; ++i) {
+            s1 = (s1 + dst[i]) % 65521u;
+            s2 = (s2 + s1) % 65521u;
+        }
+    }
+    std::vector<uint8_t> zbuf;
+    zbuf.reserve(raw.size() + (raw.size() / 65535 + 2) * 5 + 6);
+    zbuf.push_back(0x78); // zlib CMF
+    zbuf.push_back(0x01); // zlib FLG (no preset dict, fastest)
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        size_t chunk = std::min<size_t>(65535, raw.size() - pos);
+        uint8_t last = (pos + chunk == raw.size()) ? 1 : 0;
+        zbuf.push_back(last);
+        zbuf.push_back(uint8_t(chunk & 0xFF));
+        zbuf.push_back(uint8_t((chunk >> 8) & 0xFF));
+        uint16_t nlen = uint16_t(~chunk);
+        zbuf.push_back(uint8_t(nlen & 0xFF));
+        zbuf.push_back(uint8_t((nlen >> 8) & 0xFF));
+        zbuf.insert(zbuf.end(), raw.data() + pos, raw.data() + pos + chunk);
+        pos += chunk;
+    }
+    uint32_t adler = (s2 << 16) | s1;
+    zbuf.push_back(uint8_t(adler >> 24));
+    zbuf.push_back(uint8_t(adler >> 16));
+    zbuf.push_back(uint8_t(adler >> 8));
+    zbuf.push_back(uint8_t(adler));
+    write_png_chunk(f, "IDAT", zbuf.data(), static_cast<uint32_t>(zbuf.size()));
+    write_png_chunk(f, "IEND", nullptr, 0);
+    bool ok = (std::ferror(f) == 0);
+    std::fclose(f);
+    return ok;
+}
+
+bool take_screenshot(int cur_bright, int max_bright) {
+    int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    uint32_t crtcs[16]{}, fbs[16]{}, conns[16]{}, encs[16]{};
+    DrmCardRes res{};
+    res.fb_id_ptr = reinterpret_cast<uint64_t>(fbs); res.count_fbs = 16;
+    res.crtc_id_ptr = reinterpret_cast<uint64_t>(crtcs); res.count_crtcs = 16;
+    res.connector_id_ptr = reinterpret_cast<uint64_t>(conns); res.count_connectors = 16;
+    res.encoder_id_ptr = reinterpret_cast<uint64_t>(encs); res.count_encoders = 16;
+    uint32_t fb_id = 0;
+    if (ioctl(fd, kDrmGetRes, &res) == 0) {
+        for (uint32_t i = 0; i < res.count_crtcs; ++i) {
+            DrmCrtc c{};
+            c.crtc_id = crtcs[i];
+            if (ioctl(fd, kDrmGetCrtc, &c) == 0 && c.fb_id) {
+                fb_id = c.fb_id;
+                break;
+            }
+        }
+    }
+    if (!fb_id) {
+        close(fd);
+        return false;
+    }
+    DrmFbCmd fb{};
+    fb.fb_id = fb_id;
+    if (ioctl(fd, kDrmGetFb, &fb) != 0 || !fb.handle || fb.bpp != 32 || !fb.width || !fb.height) {
+        close(fd);
+        return false;
+    }
+    DrmPrimeHandle ph{fb.handle, O_RDONLY, -1};
+    size_t map_sz = size_t(fb.pitch) * fb.height;
+    void* map = MAP_FAILED;
+    if (ioctl(fd, kDrmPrimeToFd, &ph) == 0 && ph.fd >= 0)
+        map = mmap(nullptr, map_sz, PROT_READ, MAP_SHARED, ph.fd, 0);
+
+    bool ok = false;
+    if (map != MAP_FAILED) {
+        std::vector<uint8_t> rgb(size_t(fb.width) * fb.height * 3);
+        const auto* base = static_cast<const uint8_t*>(map);
+        for (uint32_t y = 0; y < fb.height; ++y) {
+            const auto* row = reinterpret_cast<const uint32_t*>(base + size_t(y) * fb.pitch);
+            uint8_t* dst = rgb.data() + size_t(y) * fb.width * 3;
+            for (uint32_t x = 0; x < fb.width; ++x) {
+                uint32_t px = row[x]; // XRGB8888 little-endian
+                dst[x * 3 + 0] = uint8_t((px >> 16) & 0xFF);
+                dst[x * 3 + 1] = uint8_t((px >> 8) & 0xFF);
+                dst[x * 3 + 2] = uint8_t(px & 0xFF);
+            }
+        }
+        munmap(map, map_sz);
+
+        ::mkdir("/data/screenshots", 0755);
+        time_t now = time(nullptr);
+        tm t{};
+        localtime_r(&now, &t);
+        char path[128];
+        std::snprintf(path, sizeof(path), "/data/screenshots/%04d%02d%02d-%02d%02d%02d.png",
+                      t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
+                      t.tm_hour, t.tm_min, t.tm_sec);
+        ok = write_rgb_png(path, rgb.data(), fb.width, fb.height);
+    }
+    if (ph.fd >= 0)
+        close(ph.fd);
+    DrmGemClose gc{fb.handle, 0};
+    ioctl(fd, kDrmGemClose, &gc);
+    close(fd);
+
+    if (ok) {
+        write_osd("SHOT", 100);
+        // Subtle shutter dip so screenshots also give instant feedback inside fullscreen games.
+        int b = std::clamp(cur_bright, 8, max_bright);
+        write_int(kBrightPath, std::max(8, b / 2));
+        usleep(55000);
+        write_int(kBrightPath, b);
+    }
+    return ok;
+}
+
+volatile sig_atomic_t g_shot_requested = 0;
+void on_sigusr1(int) { g_shot_requested = 1; }
 } // namespace
 
 int main() {
@@ -276,12 +482,14 @@ int main() {
         }
     }
 
+    signal(SIGUSR1, on_sigusr1);
     bool select_held = false;
     bool screen_off = false;
     int saved_bright = cur_bright;
     int64_t power_down_at = -1;
     int64_t ignore_power_until = 0;
     int64_t last_bat_check = now_ms();
+    int64_t last_shot_at = 0;
     int low_bat_strikes = 0;
     const bool usb_periph = is_usb_peripheral_mode();
     char last_usb_state[32]{};
@@ -296,6 +504,13 @@ int main() {
         int timeout = (power_down_at >= 0) ? 100 : (usb_periph ? 2000 : 30000);
         int ret = poll(fds, 4, timeout);
         const int64_t now = now_ms();
+        if (g_shot_requested) {
+            g_shot_requested = 0;
+            if (!screen_off && now - last_shot_at >= 400) {
+                last_shot_at = now;
+                take_screenshot(read_int(kBrightPath, cur_bright), max_bright);
+            }
+        }
         // Self-heal USB composite gadget only if umtprd crashed or UDC was unbound.
         // Do NOT tear down dwc2/functionfs on normal cable unplugs (umtprd uses Loop on disconnect=1;
         // repeated configfs teardowns destabilize RK3326 4.4.189 dwc2 endpoints).
@@ -387,6 +602,11 @@ int main() {
                     set_audio_path(ev.value != 0);
                 } else if (i == 2 && ev.type == EV_KEY && is_select_key(ev.code)) {
                     select_held = (ev.value != 0);
+                } else if (i == 2 && ev.type == EV_KEY && is_r3_key(ev.code) &&
+                           ev.value == 1 && select_held && !screen_off &&
+                           now_ms() - last_shot_at >= 400) {
+                    last_shot_at = now_ms();
+                    take_screenshot(read_int(kBrightPath, cur_bright), max_bright);
                 } else if (i == 3 && ev.type == EV_KEY &&
                            (ev.value == 1 || ev.value == 2)) {
                     if (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN) {
